@@ -199,11 +199,13 @@ class Play(commands.Cog):
 
         # YouTube URLs are downloaded locally via yt-dlp (Lavalink can't reliably
         # stream them here); play the saved file instead of the raw URL.
+        is_local_file = False
         if self._is_youtube_url(query):
             status = await ctx.respond('YouTube URL detected — downloading audio…', delete_after=10)
             local_path = await self._download_youtube(query)
             if local_path:
                 query = local_path
+                is_local_file = True
                 await status.edit(content=f'Downloaded `{os.path.basename(local_path)}` — playing.')
             else:
                 await status.edit(content='Download failed — trying to stream the URL directly.')
@@ -213,6 +215,10 @@ class Play(commands.Cog):
         if not checked_query:
             await ctx.respond('Please supply a search term, URL or file.', delete_after=7)
             return
+
+        # If check_query resolved the query to a library file path, mark as local.
+        if not is_local_file and self._is_library_path(checked_query):
+            is_local_file = True
 
         results: list[Track] | Playlist | None = await player.get_tracks(query=checked_query)
 
@@ -255,9 +261,10 @@ class Play(commands.Cog):
                 await player.queue_update(qu_ctx = None)
                 try:
                     # Learn the artist/album of this track when MusicBrainz can resolve it.
+                    # Local library files are owned by the scanner — never re-register them.
                     artist = getattr(track, "author", None)
                     mb_album = await self._mb_album_for(track)
-                    if artist:
+                    if artist and not is_local_file:
                         await self.bot.cache.data_parser(track.title, track.uri or track.identifier, artist=artist, album=mb_album)
                 except Exception:
                     self.bot.logger.exception('')
@@ -293,6 +300,22 @@ class Play(commands.Cog):
         host = (parsed.netloc or '').lower()
         return host in ('youtube.com', 'www.youtube.com', 'm.youtube.com',
                         'music.youtube.com', 'youtu.be', 'www.youtu.be')
+
+    def _is_library_path(self, value: str) -> bool:
+        """True when a string is an absolute path inside the configured library (SONG_PATH).
+
+        Used to detect that a resolved track corresponds to a local library file
+        (so playback must NOT re-register it in the cache — the scanner owns that).
+        """
+        lib = self.bot.local_songs_path
+        if not lib or not value:
+            return False
+        try:
+            resolved = os.path.realpath(os.path.abspath(value))
+            lib_resolved = os.path.realpath(os.path.abspath(lib))
+            return resolved.startswith(lib_resolved + os.sep)
+        except Exception:
+            return False
 
     async def _download_youtube(self, url: str) -> str | None:
         """Download a YouTube URL via yt-dlp into SONG_PATH; returns the file path.

@@ -163,7 +163,7 @@ class BotClass(discord.Bot):
             return []
         files = [
             entry for entry in path.iterdir()
-            if entry.is_file() and not entry.name.startswith('.') and Cache.is_audio_filename(entry.name)
+            if entry.is_file() and not entry.name.startswith('.') and Cache.is_audio_filename(entry.name) and not Cache.is_temp_file(entry.name)
         ]
         files.sort(key=lambda entry: entry.stat().st_mtime, reverse=True)
         return files
@@ -269,7 +269,7 @@ class BotClass(discord.Bot):
                     if change not in (Change.added, Change.modified):
                         continue
                     file_path = Path(folder) / filename
-                    if not file_path.is_file() or file_path.name.startswith('.') or not Cache.is_audio_filename(file_path.name):
+                    if not file_path.is_file() or file_path.name.startswith('.') or not Cache.is_audio_filename(file_path.name) or Cache.is_temp_file(file_path.name):
                         continue
                     try:
                         await self._upsert_library_file(file_path)

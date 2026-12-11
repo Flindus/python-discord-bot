@@ -4,6 +4,8 @@ import time
 class Cache:
     # Shared with the library scanner (BotClass) and the /play commands.
     AUDIO_EXTS = ('.mp3', '.m4a', '.flac', '.ogg', '.opus', '.wav', '.aac', '.aiff', '.wma', '.webm', '.mka', '.oga')
+    # Suffixes yt-dlp and similar downloaders leave on in-progress files.
+    TEMP_SUFFIXES = ('.part', '.ytdl', '.temp', '.tmp', '.f140', '.f139', '.f141', '.f248', '.f249', '.f250', '.f251', '.webm.part', '.mp3.part', '.m4a.part', '.flac.part')
 
     @staticmethod
     def is_audio_filename(name: str) -> bool:
@@ -14,6 +16,12 @@ class Cache:
         they cannot leak into autocomplete as ghost tracks.
         """
         return name.lower().endswith(Cache.AUDIO_EXTS)
+
+    @staticmethod
+    def is_temp_file(name: str) -> bool:
+        """True for in-progress download files that must never be indexed."""
+        lowered = name.lower()
+        return lowered.endswith(Cache.TEMP_SUFFIXES)
 
     # The two tables this layer owns. Kept here so a single source of truth
     # documents the whole schema for the music bot.
