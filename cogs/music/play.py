@@ -38,6 +38,21 @@ def _audio_files_in(path: str) -> list[str]:
     return files
 
 
+async def _safe_edit(message: Any, *, delete_after: float | None = None, **kwargs) -> None:
+    """Edit a status message, tolerating the two known failure modes:
+
+    1. ``WebhookMessage.edit()`` does not accept ``delete_after`` → call without it.
+    2. The message may already be gone (deleted or expired) → swallow NotFound.
+    """
+    try:
+        if delete_after is not None and isinstance(message, WebhookMessage):
+            await message.edit(**kwargs)
+        else:
+            await message.edit(delete_after=delete_after, **kwargs) if delete_after is not None else await message.edit(**kwargs)
+    except discord.NotFound:
+        pass
+
+
 class Play(commands.Cog):
     def __init__(self, bot) -> None:
         self.bot = bot
@@ -206,9 +221,9 @@ class Play(commands.Cog):
             if local_path:
                 query = local_path
                 is_local_file = True
-                await status.edit(content=f'Downloaded `{os.path.basename(local_path)}` — playing.')
+                await _safe_edit(status, content=f'Downloaded `{os.path.basename(local_path)}` — playing.')
             else:
-                await status.edit(content='Download failed — trying to stream the URL directly.')
+                await _safe_edit(status, content='Download failed — trying to stream the URL directly.')
 
         checked_query: Any = await self.bot.cache.check_query(query) if self.bot.cache is not None else query
         checked_query = self._normalize_query(checked_query) if checked_query else ''
@@ -250,7 +265,7 @@ class Play(commands.Cog):
                         await player.do_next(bot=self.bot)
                     # progress: str = f'{i+1}/{tracks_delta}'
                     already_added += f' ▸ Added `{track}` to the queue.\n'
-                    await msg.edit(content=f'Added `{i+1}/{tracks_delta}` tracks to the queue. {already_added}')
+                    await _safe_edit(msg, content=f'Added `{i+1}/{tracks_delta}` tracks to the queue. {already_added}')
                     i += 1
                 await player.queue_update(qu_ctx = None)
             else:
@@ -395,11 +410,11 @@ class Play(commands.Cog):
                 timeout=40,
             )
         except asyncio.TimeoutError:
-            await status.edit(content='MusicBrainz timed out. Try again, or play the track directly.')
+            await _safe_edit(status, content='MusicBrainz timed out. Try again, or play the track directly.')
             return
 
         if not resolved:
-            await status.edit(content=f'Could not resolve `{query}` to an album. Try `artist - album`.')
+            await _safe_edit(status, content=f'Could not resolve `{query}` to an album. Try `artist - album`.')
             return
 
         artist: str = (resolved.get("artist") or "").strip() or "Unknown artist"
@@ -418,7 +433,7 @@ class Play(commands.Cog):
 
         # ---- Queue the resolved track list one by one ----
         if mb_tracks:
-            await status.edit(content=f'Playing **{album}** — {artist}{f" ({year})" if year else ""} • {len(mb_tracks)} tracks')
+            await _safe_edit(status, content=f'Playing **{album}** — {artist}{f" ({year})" if year else ""} • {len(mb_tracks)} tracks')
             added = 0
             for position, title in enumerate(mb_tracks, start=1):
                 search = f'ytsearch:{artist} {title}' if artist and artist.lower() != 'unknown artist' else f'ytsearch:{title}'
@@ -446,7 +461,7 @@ class Play(commands.Cog):
                 if not player.is_playing and added == 1:
                     async with lock:
                         await player.do_next(bot=self.bot)
-                await status.edit(content=f'Playing **{album}** — {artist} • queued {added}/{len(mb_tracks)}')
+                await _safe_edit(status, content=f'Playing **{album}** — {artist} • queued {added}/{len(mb_tracks)}')
 
             async with lock:
                 await player.queue_update(qu_ctx=None)
@@ -466,9 +481,7 @@ class Play(commands.Cog):
                 results = None
 
             if not results:
-                await status.edit(
-                    content=f'Resolved **{album}** — {artist}, but no tracks were found on YouTube.',
-                )
+                await _safe_edit(status, content=f'Resolved **{album}** — {artist}, but no tracks were found on YouTube.')
                 return
 
             # Take the first result as the best match for "the album".
