@@ -243,6 +243,7 @@ class BotClass(discord.Bot):
         """Write one artist's library tracks into albums/album_tracks (idempotent)."""
         if self.db is None or not titles:
             return
+        album_name = f'{artist} — Local Library'
         async with self.db.acquire() as conn:
             await conn.execute(
                 "INSERT INTO artists (name) VALUES ($1) ON CONFLICT (name) DO NOTHING",
@@ -250,8 +251,19 @@ class BotClass(discord.Bot):
             )
             await conn.execute(
                 "INSERT INTO albums (name, artist_id) VALUES ($1, $2) ON CONFLICT (name, artist_id) DO NOTHING",
-                f'{artist} — Local Library',
+                album_name,
                 artist,
+            )
+            # Link each track so /play album can list them (was missing: album row
+            # existed but album_tracks was empty → nothing to display).
+            rows = [(t, album_name, artist, pos) for pos, t in enumerate(titles, start=1)]
+            await conn.executemany(
+                """
+                INSERT INTO album_tracks (track_id, album_name, album_artist_id, position)
+                VALUES ($1, $2, $3, $4)
+                ON CONFLICT (track_id, album_name, album_artist_id, position) DO NOTHING
+                """,
+                rows,
             )
 
     async def _watch_library(self) -> None:

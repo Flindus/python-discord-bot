@@ -501,6 +501,50 @@ class Play(commands.Cog):
                 await player.queue_update(qu_ctx=None)
                 await player.embed_send(ctx=ctx, embed_list=player.np_embed_msg, embed=player.npEmbed())
 
+    async def _play_local_album(self, ctx, player, album_name: str, track_titles: list[str]) -> None:
+        """Queue a locally-known album (from the library scanner / folder structure).
+
+        The titles are file paths or stems the scanner already indexed; each is
+        resolved through the normal query pipeline so local files play as files
+        and unknown titles fall back to a search.
+        """
+        guild_id: int | None = ctx.guild_id
+        lock: Any = self.bot.get_player_lock(guild_id)
+
+        status: Interaction | WebhookMessage = await ctx.respond(
+            f'Playing **{album_name}** — {len(track_titles)} tracks', delete_after=None
+        )
+        added = 0
+        for title in track_titles:
+            checked: Any = await self.bot.cache.check_query(title) if self.bot.cache else title
+            checked = self._normalize_query(checked) if checked else ''
+            if not checked:
+                continue
+            try:
+                results: Any = await player.get_tracks(query=checked)
+            except Exception:
+                self.bot.logger.exception(f'Local album {album_name} track {title!r} load failed')
+                continue
+            if not results:
+                continue
+            track: Any = results[0]
+            track.requester = ctx.author
+            async with lock:
+                player.queue.put(item=track)
+            added += 1
+            await _safe_edit(status, content=f'Playing **{album_name}** — queued {added}/{len(track_titles)}')
+            if not player.is_playing:
+                async with lock:
+                    await player.do_next(bot=self.bot)
+
+        async with lock:
+            await player.queue_update(qu_ctx=None)
+            if not player.is_playing and added:
+                await player.do_next(bot=self.bot)
+            await player.embed_send(ctx=ctx, embed_list=player.np_embed_msg, embed=player.npEmbed())
+        if not added:
+            await _safe_edit(status, content=f'Album **{album_name}** had no playable tracks.')
+
     @play.command(
         name='album',
         description='play a whole album — resolves it via MusicBrainz and queues every track',
@@ -530,6 +574,13 @@ class Play(commands.Cog):
             if len(parts) == 2:
                 artist_hint = parts[0]
                 album_query = parts[1]
+
+        # Local library albums (from folder structure / scanner) resolve directly
+        # from the DB — no MusicBrainz round-trip needed.
+        local_tracks = await self.bot.cache.album_tracks(album_query) if self.bot.cache else []
+        if local_tracks:
+            await self._play_local_album(ctx, player, album_query, local_tracks)
+            return
 
         await self._play_album(ctx, player, album_query, artist_hint=artist_hint)
 

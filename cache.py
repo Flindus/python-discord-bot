@@ -106,6 +106,43 @@ class Cache:
             self.logger.exception("Failed to match album query %r", query)
             return []
 
+    async def album_tracks(self, query: str) -> list[str]:
+        """Resolve a free-text album query to its track titles, in position order.
+
+        Matches against cached album names (pg_trgm). When the album has
+        album_tracks rows, returns the ordered titles so ``/play album`` can
+        queue them individually instead of falling back to one search.
+        """
+        if not query or not query.strip():
+            return []
+        try:
+            async with self.db.acquire() as conn:
+                album = await conn.fetchrow(
+                    """
+                    SELECT name, artist_id, similarity(name, $1) AS sim
+                    FROM albums
+                    WHERE similarity(name, $1) > 0.3
+                    ORDER BY sim DESC
+                    LIMIT 1
+                    """,
+                    query.strip(),
+                )
+                if not album:
+                    return []
+                rows = await conn.fetch(
+                    """
+                    SELECT track_id FROM album_tracks
+                    WHERE album_name = $1 AND album_artist_id = $2
+                    ORDER BY position
+                    """,
+                    album['name'],
+                    album['artist_id'],
+                )
+            return [row['track_id'] for row in rows]
+        except Exception:
+            self.logger.exception("Failed to fetch album tracks for %r", query)
+            return []
+
     async def check_query(self, query: str) -> str | None:
         """Map a free-text query to a cached track id.
 
