@@ -49,6 +49,8 @@ orig_attrs = termios.tcgetattr(fd)
 
 async def connect_node():
     global first_connect
+    if bot.backend != 'lavalink':
+        return  # local backend — no node needed
     if first_connect or not bot.node.is_connected:
         try:
             if bot.node is not None:
@@ -349,11 +351,14 @@ def main():
 
     parser.add_argument('-c', action='store_true', help='disable the cache writes')
     parser.add_argument('-cogs', metavar='I', type=str, nargs='+', help='disables the defined cogs')
+    parser.add_argument('--lavalink', action='store_true', default=True, help='use Lavalink as the playback backend (default)')
+    parser.add_argument('--no-lavalink', dest='lavalink', action='store_false', help='use local playback (yt-dlp download) instead of Lavalink')
     args = parser.parse_args()
 
     if args.c:
         cache_toggle()
     disabled_cogs = args.cogs
+    bot.backend = 'lavalink' if args.lavalink else 'local'
 
     os.system('clear')
 

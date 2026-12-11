@@ -605,6 +605,33 @@ class Play(commands.Cog):
             embed.set_footer(text=f'Showing {25} of {len(songs)} — search with `/play query <name>`.')
         await ctx.respond(embed=embed, delete_after=None)
 
+    @commands.slash_command(
+        name='backend',
+        description='Show or switch the playback backend (lavalink / local). Runtime-only; restart resets to the --lavalink startup flag.',
+    )
+    @discord.option(
+        name='mode',
+        description='Set the playback backend (leave empty to view the current one)',
+        type=str,
+        required=False,
+        choices=['lavalink', 'local'],
+    )
+    async def backend(self, ctx: ApplicationContext, mode: str | None = None) -> None:
+        await ctx.defer()
+        if mode is None:
+            await ctx.respond(
+                f"Playback backend: **{self.bot.backend}**. "
+                "Switch with `/backend mode:lavalink` or `/backend mode:local`.",
+                delete_after=15,
+            )
+            return
+        if mode == self.bot.backend:
+            await ctx.respond(f'Backend is already **{mode}**.', delete_after=7)
+            return
+        self.bot.backend = mode
+        self.bot.logger.info(self.bot.format(f'Playback backend switched to {mode} (runtime).', mode=2))
+        await ctx.respond(f'Playback backend set to **{mode}** until restart.', delete_after=7)
+
     @play.command(
         name='attachment',
         description='playing a song with you uploading an attachment',)

@@ -51,7 +51,8 @@ class LibraryFile:
     path: Path
     artist: str | None
     title: str | None
-    source: str  # 'tag' | 'filename' | 'unknown'
+    source: str  # 'folder' | 'tag' | 'filename' | 'unknown'
+    album: str | None = None  # folder-derived album name (Task 4 pseudo albums)
 
     @property
     def stem(self) -> str:
@@ -113,15 +114,43 @@ def read_tags(path: Path) -> tuple[str | None, str | None]:
         return None, None
 
 
-def parse_library(files: list[Path]) -> list[LibraryFile]:
-    """Parse every library file into a LibraryFile (ID3 tags win over filename)."""
+def folder_artist_album(path: Path, root: Path) -> tuple[str | None, str | None]:
+    """Derive (artist, album) from the folder layout under the library root.
+
+    "<root>/<Artist>/<Album>/track.mp3" -> (Artist, Album)
+    "<root>/<Artist>/track.mp3"          -> (Artist, None)
+    "<root>/track.mp3"                    -> (None, None)
+    """
+    try:
+        rel = path.resolve().relative_to(root.resolve())
+    except (ValueError, OSError):
+        return None, None
+    parts = rel.parts[:-1]  # drop the filename; keep the directory parts
+    if not parts:
+        return None, None
+    if len(parts) == 1:
+        return parts[0], None
+    return parts[0], parts[-1]
+
+
+def parse_library(files: list[Path], root: Path | None = None) -> list[LibraryFile]:
+    """Parse every library file into a LibraryFile.
+
+    Folder structure wins when a root is given ("Artist/Album/track.mp3"), then
+    ID3 tags, then the filename pattern.
+    """
     out: list[LibraryFile] = []
     for path in files:
-        tag_artist, _tag_album = read_tags(path)
+        folder_artist = folder_album = None
+        if root is not None:
+            folder_artist, folder_album = folder_artist_album(path, root)
+        tag_artist, tag_album = read_tags(path)
         fn_artist, fn_title = parse_filename(path.stem)
-        artist = tag_artist or fn_artist
-        source = "tag" if tag_artist else ("filename" if fn_artist else "unknown")
-        out.append(LibraryFile(path=path, artist=artist, title=fn_title, source=source))
+        artist = folder_artist or tag_artist or fn_artist
+        album = folder_album or tag_album or None
+        title = fn_title or path.stem
+        source = "folder" if folder_artist else ("tag" if tag_artist else ("filename" if fn_artist else "unknown"))
+        out.append(LibraryFile(path=path, artist=artist, title=title, source=source, album=album))
     return out
 
 
@@ -148,5 +177,20 @@ def group_by_artist(entries: list[LibraryFile]) -> dict[str, list[LibraryFile]]:
         if not entry.artist:
             continue
         key = _normalize_artist(entry.artist).lower()
+        groups.setdefault(key, []).append(entry)
+    return groups
+
+
+def group_by_artist_album(entries: list[LibraryFile]) -> dict[tuple[str, str | None], list[LibraryFile]]:
+    """Cluster library files by (artist, album) — album is folder-derived when present.
+
+    Folder-derived albums (``Artist/Album/track.mp3``) are distinct groups per
+    folder; files without a folder album fall back to artist-only clustering.
+    """
+    groups: dict[tuple[str, str | None], list[LibraryFile]] = {}
+    for entry in entries:
+        if not entry.artist:
+            continue
+        key = (_normalize_artist(entry.artist).lower(), (entry.album or '').lower() or None)
         groups.setdefault(key, []).append(entry)
     return groups
