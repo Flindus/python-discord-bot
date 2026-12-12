@@ -607,7 +607,7 @@ class Play(commands.Cog):
 
     @commands.slash_command(
         name='backend',
-        description='Show or switch the playback backend (lavalink / local). Runtime-only; restart resets to the --lavalink startup flag.',
+        description='Show or switch the playback backend (lavalink / local). Resets on restart.',
     )
     @discord.option(
         name='mode',
