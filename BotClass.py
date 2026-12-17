@@ -315,14 +315,29 @@ class BotClass(discord.Bot):
             self.logger.error("Library sync skipped: database pool is not initialized.")
             return
 
+        self._library_scanning = True
+        self.logger.info(self.format('Starting background library scan...', mode=2))
+        
         try:
             await self._ensure_library_dir()
-            await self.sync_library()
-            await self.sync_album_groups()
+            # Run scan in background task so bot can handle commands immediately
+            asyncio.create_task(self._background_sync(), name="library-sync")
         except Exception:
+            self._library_scanning = False
             self.logger.exception("Startup library sync failed.")
 
         self.song_watcher_task = asyncio.create_task(self._watch_library(), name="library-watcher")
+
+    async def _background_sync(self) -> None:
+        """Background task for initial library scan."""
+        try:
+            await self.sync_library()
+            await self.sync_album_groups()
+        except Exception:
+            self.logger.exception("Background library sync failed.")
+        finally:
+            self._library_scanning = False
+            self.logger.info(self.format('Library scan complete.', mode=2))
 
     async def stop_library_sync(self) -> None:
         if self.song_watcher_task is not None:
