@@ -106,3 +106,53 @@ def test_schema_tables_created(db_pool):
         assert "album_tracks" in names
 
     asyncio.get_event_loop_policy().new_event_loop().run_until_complete(check())
+
+
+def test_album_tracks_prefers_local_library_over_musicbrainz(db_pool):
+    """Regression for the open issue 'Album fuzzy match prefers MB over local library'.
+
+    pg_trgm similarity gives an exact MB title a 1.000 score, while the local
+    scanner's '<artist> — Local Library' naming sits far lower (e.g. 0.435).
+    album_tracks() must still return the LOCAL album's track list, because the
+    local library is the source of truth for files the user actually owns.
+    """
+
+    async def check():
+        async with db_pool.acquire() as conn:
+            for ddl in (Cache.SCHEMA, Cache.SCHEMA_ALBUM, Cache.SCHEMA_ALBUM_TRACK):
+                await conn.execute(ddl)
+            await conn.execute("DELETE FROM album_tracks")
+            await conn.execute("DELETE FROM albums")
+            # MB-resolved row: bare title, scores 1.000 against the query.
+            await conn.execute(
+                "INSERT INTO albums (name, artist_id) VALUES ($1, $2)",
+                "Imminence", "Bjarm",
+            )
+            # Scanner row: real local files, lower raw similarity.
+            await conn.execute(
+                "INSERT INTO albums (name, artist_id) VALUES ($1, $2)",
+                "imminence — Local Library", "imminence",
+            )
+            for pos in (1, 2, 3):
+                await conn.execute(
+                    "INSERT INTO album_tracks (track_id, album_name, album_artist_id, position) "
+                    "VALUES ($1, $2, $3, $4)",
+                    f"/home/luftiy/Musik/track{pos}.mp3",
+                    "imminence — Local Library", "imminence", pos,
+                )
+
+        logger = type("L", (), {"exception": staticmethod(lambda *a, **k: None),
+                                 "debug": staticmethod(lambda *a, **k: None),
+                                 "info": staticmethod(lambda *a, **k: None),
+                                 "warning": staticmethod(lambda *a, **k: None)})()
+        cache = Cache(db_pool, logger)
+        titles = asyncio.get_event_loop_policy().new_event_loop().run_until_complete(
+            cache.album_tracks("imminence")
+        )
+        assert titles == [
+            "/home/luftiy/Musik/track1.mp3",
+            "/home/luftiy/Musik/track2.mp3",
+            "/home/luftiy/Musik/track3.mp3",
+        ], f"local library must win over MusicBrainz row, got {titles!r}"
+
+    asyncio.get_event_loop_policy().new_event_loop().run_until_complete(check())

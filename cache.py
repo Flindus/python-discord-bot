@@ -112,6 +112,11 @@ class Cache:
         Matches against cached album names (pg_trgm). When the album has
         album_tracks rows, returns the ordered titles so ``/play album`` can
         queue them individually instead of falling back to one search.
+
+        Local-library albums win ties and near-ties over MusicBrainz-resolved
+        rows: the scanner indexes real files the user owns, while MB rows are
+        title-only. Without this preference, pg_trgm similarity hands MB the
+        win (e.g. exact name match 1.000 vs "— Local Library" suffix 0.435).
         """
         if not query or not query.strip():
             return []
@@ -122,7 +127,7 @@ class Cache:
                     SELECT name, artist_id, similarity(name, $1) AS sim
                     FROM albums
                     WHERE similarity(name, $1) > 0.3
-                    ORDER BY sim DESC
+                    ORDER BY (name LIKE '%— Local Library') DESC, sim DESC
                     LIMIT 1
                     """,
                     query.strip(),
