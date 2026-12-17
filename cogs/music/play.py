@@ -889,3 +889,44 @@ class Play(commands.Cog):
 
 def setup(bot) -> None:
     bot.add_cog(Play(bot))
+
+    @commands.slash_command(
+        name='remove_mb_albums',
+        description='Remove all MusicBrainz-imported albums from the database.',
+    )
+    async def remove_mb_albums(self, ctx: ApplicationContext) -> None:
+        """Remove albums that came from MusicBrainz, preserving local pseudo-albums."""
+        await ctx.defer()
+        try:
+            async with self.bot.db.acquire() as conn:
+                # Count MB albums first
+                rows = await conn.fetch(
+                    "SELECT name, artist_id FROM albums WHERE source = 'musicbrainz'"
+                )
+                count = len(rows)
+                
+                if count == 0:
+                    await ctx.respond('No MusicBrainz-imported albums found.', delete_after=10)
+                    return
+                
+                # Delete from album_tracks first (foreign key constraint)
+                await conn.execute(
+                    """
+                    DELETE FROM album_tracks
+                    WHERE album_name IN (SELECT name FROM albums WHERE source = 'musicbrainz')
+                    """
+                )
+                
+                # Delete from albums
+                await conn.execute("DELETE FROM albums WHERE source = 'musicbrainz'")
+            
+            self.bot.logger.info(
+                self.bot.format(f'Removed {count} MusicBrainz-imported albums.', mode=2)
+            )
+            await ctx.respond(
+                f'Removed {count} MusicBrainz-imported albums. Local pseudo-albums preserved.',
+                delete_after=15,
+            )
+        except Exception as e:
+            self.bot.logger.exception('Failed to remove MB albums')
+            await ctx.respond(f'Error: {e}', delete_after=15)
