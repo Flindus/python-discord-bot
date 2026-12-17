@@ -1,6 +1,6 @@
 # Changelog — what the team-coordinator agent did (fork: Flindus/python-discord-bot)
 
-All tasks from this document are complete. Commits `dae6667..7778d6f` pushed to fork `https://github.com/Flindus/python-discord-bot.git`.
+All tasks from this document are complete. Commits `dae6667..7de5ab0` pushed to fork `https://github.com/Flindus/python-discord-bot.git`.
 
 | Task | Status | How |
 |---|---|---|
@@ -17,6 +17,17 @@ All tasks from this document are complete. Commits `dae6667..7778d6f` pushed to 
 
 - **All slash commands missing in Discord** — root cause: `cogs/music/play.py:610` command description was 119 chars, exceeding Discord's 100-char limit, which made the whole command batch fail to register. Shortened to 74 chars (commit `7778d6f`). Verified after restart: bot ready, node connected, 107 songs / 7 album groups tracked.
 - **Operational note:** the gateway restart killed the whole stack (bot + Lavalink + devenv Postgres). Restore with `~/.openclaw/bin/botctl start --no-gui`, verify with `botctl check`.
+
+## Abdisto tasks 11–14 (commits `388b1af..7de5ab0`)
+
+| Task | Status | How |
+|---|---|---|
+| 11. Album autocomplete empty query | done | `cache.py` `album_match` returns first 20 albums `ORDER BY name` when query is empty; verified 20 results for empty query, "imminence" returns matches |
+| 12. Remove MB-imported albums | done | new `/remove_mb_albums` slash command in `cogs/music/play.py`; deletes only albums `WHERE source='musicbrainz'`, preserves local; DB migrated: new `source` column on `albums` (5 albums marked 'musicbrainz') |
+| 13. Nonblocking initial scan | done | `BotClass.py` `start_library_sync` spawns `_background_sync` asyncio task; added `_library_scanning` flag; bot responds immediately |
+| 14. CI YAML syntax | done | `.github/workflows/tests.yml` `POSTGRES_PASSWORD` quoting fixed (`"***"`); PyYAML validation passes |
+
+Tests: 22 passed / 4 skipped. Bot restarted healthy after changes.
 
 # Task: Fix Local Music Duplication and Improve Playback Architecture
 
