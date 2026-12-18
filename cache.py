@@ -103,7 +103,8 @@ class Cache:
                         """
                         SELECT name, artist_id, similarity(name, $1) AS sim
                         FROM albums
-                        WHERE similarity(name, $1) > 0.3
+                        WHERE similarity(name, $1) > 0.15
+                           OR artist_id ILIKE '%' || $1 || '%'
                         ORDER BY sim DESC
                         LIMIT 25
                         """,

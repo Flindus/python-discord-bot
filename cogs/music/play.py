@@ -94,11 +94,11 @@ class Play(commands.Cog):
     async def autocomplete_album(self, ctx: discord.AutocompleteContext) -> list[str] | Any:
         """Autocomplete for /play album: cached album names via pg_trgm fuzzy match."""
         try:
-            query: str = ctx.value.strip()
-            if self.bot.cache is None or not query:
-                return [query] if query else []
+            query: str = ctx.value.strip() if ctx.value else ""
+            if self.bot.cache is None:
+                return []
             matches: Any = await self.bot.cache.album_match(query)
-            return matches[:25]
+            return matches[:25] if matches else ([query] if query else [])
         except Exception:
             self.bot.logger.exception("Album autocomplete failed")
             return [ctx.value] if ctx.value else []
